@@ -1,7 +1,7 @@
 // client-web/src/services/api.js
 
-// Usamos la URL del gateway desde env o, por defecto, /api (mismo dominio)
-const API_URL = import.meta.env.VITE_API_URL || "/api";
+// Normaliza la base: por defecto /api y sin barra al final
+const API_URL = String(import.meta.env.VITE_API_URL || "/api").replace(/\/+$/, "");
 
 /** Helpers de auth **/
 function getToken() {
@@ -13,63 +13,80 @@ function authHeaders() {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
+/**
+ * Helper fetch con manejo de errores y respuestas no-JSON.
+ * Evita el "Unexpected token '<', '<!DOCTYPE'... is not valid JSON"
+ */
+async function request(path, { method = "GET", headers = {}, body } = {}) {
+  const res = await fetch(`${API_URL}${path}`, {
+    method,
+    headers,
+    body,
+  });
+
+  // Detectar tipo de contenido
+  const ctype = res.headers.get("content-type") || "";
+
+  // Si viene JSON lo parseamos, si no, tomamos texto (posible HTML)
+  const payload = ctype.includes("application/json")
+    ? await res.json().catch(() => ({}))
+    : await res.text().catch(() => "");
+
+  if (!res.ok) {
+    // Mensaje amigable si nos llegó HTML o texto
+    const snippet =
+      typeof payload === "string"
+        ? payload.slice(0, 200).replace(/\s+/g, " ")
+        : payload?.error || JSON.stringify(payload);
+
+    throw new Error(
+      payload?.error ||
+        `HTTP ${res.status} - ${res.statusText || "Error"}${
+          snippet ? ` | ${snippet}` : ""
+        }`
+    );
+  }
+
+  return payload;
+}
+
 /* ================== AUTH ================== */
 
 export async function login(username, password) {
-  const res = await fetch(`${API_URL}/auth/login`, {
+  const data = await request(`/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ username, password }),
   });
 
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || "Error en login");
-  }
-
-  if (data.token) {
+  if (data?.token) {
     localStorage.setItem("token", data.token);
     if (data.role) localStorage.setItem("role", data.role);
-    if (data.branchId)
-      localStorage.setItem("branchId", data.branchId || "sucursal-1");
+    if (data.branchId) localStorage.setItem("branchId", data.branchId || "sucursal-1");
   }
 
-  return data;
+  return data; // { token, role, branchId }
 }
 
 /* ================== CLIENTE ================== */
 
 export async function createTicket(payload) {
-  const res = await fetch(`${API_URL}/tickets`, {
+  const data = await request(`/tickets`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || "Error creando turno");
-  }
-
   return data.ticket;
 }
 
 /* ================== CAJERO / ADMIN ================== */
 
 export async function nextTicket({ branchId, serviceType }) {
-  const res = await fetch(`${API_URL}/tickets/next`, {
+  const data = await request(`/tickets/next`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...authHeaders(),
-    },
+    headers: { "Content-Type": "application/json", ...authHeaders() },
     body: JSON.stringify({ branchId, serviceType }),
   });
-
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || "Error obteniendo siguiente turno");
-  }
 
   return {
     ticket: data.ticket || null,
@@ -78,67 +95,35 @@ export async function nextTicket({ branchId, serviceType }) {
 }
 
 export async function serveTicket(ticketId) {
-  const res = await fetch(`${API_URL}/tickets/${ticketId}/serve`, {
+  const data = await request(`/tickets/${encodeURIComponent(ticketId)}/serve`, {
     method: "POST",
-    headers: {
-      ...authHeaders(),
-    },
+    headers: { ...authHeaders() },
   });
-
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || "Error al marcar en servicio");
-  }
-
   return data.ticket;
 }
 
 export async function doneTicket(ticketId) {
-  const res = await fetch(`${API_URL}/tickets/${ticketId}/done`, {
+  const data = await request(`/tickets/${encodeURIComponent(ticketId)}/done`, {
     method: "POST",
-    headers: {
-      ...authHeaders(),
-    },
+    headers: { ...authHeaders() },
   });
-
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || "Error al finalizar ticket");
-  }
-
   return data.ticket;
 }
 
 export async function cancelTicket(ticketId) {
-  const res = await fetch(`${API_URL}/tickets/${ticketId}/cancel`, {
+  const data = await request(`/tickets/${encodeURIComponent(ticketId)}/cancel`, {
     method: "POST",
-    headers: {
-      ...authHeaders(),
-    },
+    headers: { ...authHeaders() },
   });
-
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || "Error al cancelar ticket");
-  }
-
   return data.ticket;
 }
 
 /* ================== HISTORIAL ================== */
 
 export async function getTicketHistory(ticketId) {
-  const res = await fetch(`${API_URL}/tickets/${ticketId}/history`, {
-    headers: {
-      ...authHeaders(),
-    },
+  const data = await request(`/tickets/${encodeURIComponent(ticketId)}/history`, {
+    headers: { ...authHeaders() },
   });
-
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || "Error obteniendo historial");
-  }
-
   return data;
 }
 
@@ -149,37 +134,21 @@ export async function getPendingTickets({ branchId, serviceType }) {
   if (branchId) params.append("branchId", branchId);
   if (serviceType) params.append("serviceType", serviceType);
 
-  const res = await fetch(`${API_URL}/tickets/pending?${params.toString()}`, {
-    headers: {
-      ...authHeaders(),
-    },
+  const data = await request(`/tickets/pending?${params.toString()}`, {
+    headers: { ...authHeaders() },
   });
-
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || "Error obteniendo cola de pendientes");
-  }
 
   if (Array.isArray(data)) return data;
   if (Array.isArray(data.pending)) return data.pending;
   if (Array.isArray(data.tickets)) return data.tickets;
-
   return [];
 }
 
 /* ================== ADMIN: STATS ================== */
 
 export async function getStats() {
-  const res = await fetch(`${API_URL}/stats`, {
-    headers: {
-      ...authHeaders(),
-    },
+  const data = await request(`/stats`, {
+    headers: { ...authHeaders() },
   });
-
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error || "Error obteniendo stats");
-  }
-
   return data;
 }

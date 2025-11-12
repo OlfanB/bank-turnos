@@ -1,8 +1,13 @@
+// client-web/src/services/socket.js
 import { io } from "socket.io-client";
 
-const socket = io("ws://localhost:4001", {
-  transports: ["websocket"],
+// mismo host del sitio, con path /socket.io (proxy Nginx)
+const socket = io("/", {
+  path: "/socket.io/",
+  transports: ["websocket", "polling"],
+  reconnection: true,
+  reconnectionAttempts: Infinity,
+  reconnectionDelay: 1000,
 });
 
 export default socket;
-

@@ -10,7 +10,8 @@ app.use(cors());
 app.use(express.json());
 app.use(morgan('dev'));
 
-const PORT = process.env.SERVICE_DATOS_PORT || 4002;
+const PORT = process.env.PORT || process.env.SERVICE_DATOS_PORT || 4002;
+
 
 /**
  * Inicializa estructura de BD + usuarios seed

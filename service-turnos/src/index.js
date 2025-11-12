@@ -11,11 +11,11 @@ app.use(cors());
 app.use(express.json());
 app.use(morgan('dev'));
 
-const PORT = process.env.SERVICE_TURNOS_PORT || 4001;
+const PORT = process.env.PORT || process.env.SERVICE_TURNOS_PORT || 4001;
 
 // 🔸 Crear servidor HTTP + Socket.IO
 const server = http.createServer(app);
-const io = new Server(server, {
+const io = new Server(server, { 
   cors: {
     origin: '*',
   },
